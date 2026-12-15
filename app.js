@@ -1,8 +1,8 @@
-import { FAULTS, SIDE_AR, URGENCY, locate } from "./catalog.js";
-import { Stage } from "./scene3d.js";
+import { FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=2";
+import { Stage } from "./scene3d.js?v=2";
 
 const API = "https://ndivzngrcfqasrrnbqpc.supabase.co/functions/v1/sammaa";
-const SR = 16000, MAX_S = 30;
+const SR = 16000, MAX_S = 20;
 const $ = (id) => document.getElementById(id);
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 $("yr").textContent = new Date().getFullYear();
@@ -148,6 +148,7 @@ async function loadBlob(blob, name) {
     const pcm = await toMono16k(buf);
     if (pcm.length < SR * 1.5) { showErr("التسجيل قصير جداً — سجّل ٥ ثواني على الأقل."); resetRec(); return; }
     setClip(pcm, name);
+    $("goBtn").click();
   } catch (e) { console.error(e); showErr("ما قدرنا نقرأ الملف. جرّب تسجيل صوت جديد أو ملف mp3 / m4a / mp4."); resetRec(); }
 }
 function setClip(pcm, name) {
@@ -161,7 +162,7 @@ function setClip(pcm, name) {
 }
 function resetRec() {
   $("recArea").hidden = false; $("clipArea").hidden = true; $("recTime").hidden = true; $("liveWave").hidden = true;
-  $("recHint").textContent = "اضغط وسجّل (حتى ٣٠ ثانية) — أو";
+  $("recHint").textContent = "اضغط وسجّل (حتى ٢٠ ثانية) — أو";
 }
 $("redoBtn").onclick = () => { stopAudio(); resetRec(); };
 $("againBtn").onclick = () => { stopAudio(); $("step2").hidden = true; resetRec(); window.scrollTo({ top: 0, behavior: "smooth" }); };
@@ -203,7 +204,8 @@ const SUBS = ["يحلل الإيقاع ونوع الصوت", "يقارن مع أ
 $("goBtn").onclick = async () => {
   if (!clip) return;
   hideErr(); $("clipBtns").hidden = true; $("listening").hidden = false; $("verdict").hidden = true;
-  let si = 0; const subT = setInterval(() => { $("listenSub").textContent = SUBS[++si % SUBS.length]; }, 3500);
+  const t0 = performance.now(); let si = 0;
+  const subT = setInterval(() => { si++; $("listenSub").textContent = `${SUBS[Math.floor(si / 3) % SUBS.length]} · ${((performance.now() - t0) / 1000).toFixed(0)} ث`; }, 1000);
   const ctx = { car: $("car").value.trim(), where: picked($("whereChips"))[0] || "", when: picked($("whenChips")) };
   try {
     const r = await fetch(API, {
@@ -219,7 +221,22 @@ $("goBtn").onclick = async () => {
   } finally { clearInterval(subT); $("listening").hidden = true; }
 };
 
+function withDetails(r) {
+  const f = FAULTS[r.fault_id] || FAULTS.none, d = DETAILS[r.fault_id] || DETAILS.none;
+  const side = f.asm === "corner" ? (r.side_known === false ? "الجهة الأمامية" : SIDE_AR[r.side] || "قدّام") : "";
+  const fill = (t) => String(t || "").replace(/\{S\}/g, side || "");
+  return {
+    ...r,
+    title_ar: r.title_ar || (f.asm ? f.ar + (side && r.side_known !== false ? ` (${side})` : "") : "ما فيه صوت عطل"),
+    part_ar: r.part_ar || f.ar,
+    replace: r.replace?.length ? r.replace : d.replace.map((x) => ({ ...x, name_ar: fill(x.name_ar).replace(" ()", "") })),
+    urgency: r.urgency || d.urgency, urgency_ar: r.urgency_ar || d.urg,
+    checks_ar: r.checks_ar?.length ? r.checks_ar : d.checks,
+    tell_mechanic_ar: r.tell_mechanic_ar || fill(d.say),
+  };
+}
 function showResult(r) {
+  r = withDetails(r);
   result = r;
   const f = FAULTS[r.fault_id] || FAULTS.none;
   $("vBest").textContent = r.title_ar || f.ar;
@@ -231,7 +248,7 @@ function showResult(r) {
     if (r.record_tip_ar) showErr("نصيحة: " + r.record_tip_ar);
     $("clipBtns").hidden = false; return;
   }
-  setTimeout(open3D, 1400);
+  setTimeout(open3D, 700);
 }
 
 /* ---------- 3D step ---------- */
@@ -251,8 +268,8 @@ function open3D() {
   $("where").textContent = `📍 ${whereTxt} · ${f.ar}`;
   stage.labelText = null;
   setSeg("car"); stage.showCar(spot);
-  setTimeout(() => { if (my === seq) stage.zoomToSpot(1.2); }, 2600);
-  setTimeout(() => { if (my === seq) toAssembly(); }, 3700);
+  setTimeout(() => { if (my === seq) stage.zoomToSpot(1.0); }, 1500);
+  setTimeout(() => { if (my === seq) toAssembly(); }, 2400);
 }
 function toAssembly(mode = "assembled") {
   const f = FAULTS[result.fault_id];
