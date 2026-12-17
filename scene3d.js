@@ -1,8 +1,10 @@
-// «فاحص 2.0» 3D Engine: X-ray car overview + 6 procedural assemblies covering all 44 faults
+// «فاحص 4.0» 3D Engine: Realistic Draco 3D Car (X-Ray + Showroom Paint) + 6 Procedural Assemblies (67 Parts, 92 Faults)
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -717,39 +719,168 @@ function buildCabin() {
   return { root, reg, spin, view: { dir: V(0.6, 0.55, -1.0), fit: 0.95 } };
 }
 
-/* ======================= X-Ray Car Overview ======================= */
-function buildCar() {
-  const root = new THREE.Group();
-  const s = new THREE.Shape();
-  s.moveTo(2.32, 0.32); s.quadraticCurveTo(2.45, 0.55, 2.3, 0.78); s.quadraticCurveTo(1.8, 0.95, 1.05, 1.0);
-  s.quadraticCurveTo(0.55, 1.35, 0.15, 1.45); s.lineTo(-0.95, 1.45); s.quadraticCurveTo(-1.55, 1.3, -1.9, 1.05);
-  s.lineTo(-2.3, 0.98); s.quadraticCurveTo(-2.42, 0.6, -2.32, 0.35); s.closePath();
-  const g = new THREE.ExtrudeGeometry(s, { depth: 1.62, bevelEnabled: true, bevelSize: 0.12, bevelThickness: 0.18, bevelSegments: 6, curveSegments: 30 });
-  g.translate(0, 0, -0.81);
-  mesh(g, M.glass(), null, root);
-  root.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 25), new THREE.LineBasicMaterial({ color: 0x7d93ad, transparent: true, opacity: 0.55 })));
-
-  for (const [, x, z] of [["front_left", 1.45, -0.86], ["front_right", 1.45, 0.86], ["rear_left", -1.45, -0.86], ["rear_right", -1.45, 0.86]]) {
-    const w = group(root, V(x, 0.36, z));
-    mesh(new THREE.TorusGeometry(0.28, 0.1, 16, 40), M.rubber(), null, w);
-    mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.14, 32).rotateX(Math.PI / 2), M.steel(), null, w);
+/* ======================= Realistic 3D Car + Detailed X-Ray Mechanical Chassis ======================= */
+let _carGlbPromise = null;
+function loadCarGlb() {
+  if (!_carGlbPromise) {
+    const draco = new DRACOLoader();
+    draco.setDecoderPath("https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/libs/draco/gltf/");
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+    _carGlbPromise = new Promise((resolve, reject) => {
+      loader.load(
+        "./models/car.glb?v=8",
+        (gltf) => resolve(gltf.scene),
+        undefined,
+        (err) => { _carGlbPromise = null; reject(err); },
+      );
+    });
   }
-  mesh(new RoundedBoxGeometry(0.9, 0.55, 0.95, 2, 0.08), M.block(), V(1.55, 0.72, 0), root);
-  rod(V(1.45, 0.36, -0.8), V(1.45, 0.36, 0.8), 0.04, M.steel(), root);
-  rod(V(-1.45, 0.36, -0.8), V(-1.45, 0.36, 0.8), 0.05, M.steel(), root);
-  mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V(1.3, 0.5, 0.25), V(0.8, 0.22, 0.3), V(-1.6, 0.24, 0.35), V(-2.4, 0.28, 0.4)]), 40, 0.04, 8), M.steel(), null, root);
+  return _carGlbPromise;
+}
 
-  const spots = {
-    front_left: V(1.45, 0.36, -0.86),
-    front_right: V(1.45, 0.36, 0.86),
-    rear_left: V(-1.45, 0.36, -0.86),
-    rear_right: V(-1.45, 0.36, 0.86),
-    engine: V(1.55, 0.75, 0),
-    under: V(0.15, 0.25, 0.15),
-    rear_under: V(-1.75, 0.32, 0.15),
-    cabin: V(0.25, 0.95, -0.3),
+function makeCarMaterials(xray = true) {
+  return {
+    car_body_paint: xray
+      ? new THREE.MeshPhysicalMaterial({
+          color: 0xb6c7dc, metalness: 0.42, roughness: 0.16,
+          clearcoat: 1.0, clearcoatRoughness: 0.08,
+          transparent: true, opacity: 0.46, depthWrite: false, side: THREE.FrontSide,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0xc8d5e5, metalness: 0.62, roughness: 0.16,
+          clearcoat: 1.0, clearcoatRoughness: 0.06,
+        }),
+    car_body_accent: xray
+      ? new THREE.MeshPhysicalMaterial({
+          color: 0x1e2838, metalness: 0.35, roughness: 0.25, clearcoat: 0.7,
+          transparent: true, opacity: 0.62, depthWrite: false,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x161d29, metalness: 0.4, roughness: 0.24, clearcoat: 0.8,
+        }),
+    car_glass: new THREE.MeshPhysicalMaterial({
+      color: 0x18283e, metalness: 0.1, roughness: 0.06, clearcoat: 1.0,
+      transparent: true, opacity: xray ? 0.34 : 0.56, depthWrite: false,
+    }),
+    car_trim: new THREE.MeshPhysicalMaterial({
+      color: 0x1a202c, metalness: 0.2, roughness: 0.48,
+      transparent: xray, opacity: xray ? 0.78 : 1.0,
+    }),
+    car_headlight: new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, emissive: 0xdff2ff, emissiveIntensity: 1.9, roughness: 0.08, clearcoat: 1.0,
+    }),
+    car_taillight: new THREE.MeshPhysicalMaterial({
+      color: 0xe61919, emissive: 0xff2218, emissiveIntensity: 2.2, roughness: 0.1, clearcoat: 1.0,
+    }),
+    car_tires: new THREE.MeshPhysicalMaterial({ color: 0x171a20, metalness: 0.02, roughness: 0.82 }),
+    car_rims: new THREE.MeshPhysicalMaterial({ color: 0xcdd6e2, metalness: 0.92, roughness: 0.18, clearcoat: 0.4 }),
+    car_brake_disc: new THREE.MeshPhysicalMaterial({ color: 0xb8c1cc, metalness: 0.88, roughness: 0.28 }),
+    car_brake_caliper: new THREE.MeshPhysicalMaterial({ color: 0xe0281e, metalness: 0.35, roughness: 0.3, clearcoat: 0.6 }),
+    car_interior: new THREE.MeshPhysicalMaterial({
+      color: 0x222834, metalness: 0.06, roughness: 0.68,
+      transparent: xray, opacity: xray ? 0.45 : 1.0, depthWrite: !xray,
+    }),
+    car_seats: new THREE.MeshPhysicalMaterial({
+      color: 0x2a3140, metalness: 0.05, roughness: 0.62,
+      transparent: xray, opacity: xray ? 0.52 : 1.0, depthWrite: !xray,
+    }),
   };
-  return { root, spots };
+}
+
+// Detailed mechanical chassis mounted inside the real 3D car body (aligned to exact measured coordinates!)
+function buildCarInternals() {
+  const g = new THREE.Group();
+
+  // 1) Detailed Front Engine Block + Valve Cover + 4 Intake Runners + Front Pulleys + Radiator (x = 1.35..2.12)
+  const eng = group(g, V(1.62, 0.44, 0));
+  mesh(new RoundedBoxGeometry(0.66, 0.42, 0.54, 3, 0.05), M.cast(), V(0, 0, 0), eng);
+  mesh(new RoundedBoxGeometry(0.62, 0.12, 0.44, 2, 0.03), M.dark(), V(0, 0.26, 0), eng); // valve cover
+  for (let i = 0; i < 4; i++) {
+    const px = -0.21 + i * 0.14;
+    mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.22, 14), M.steel(), V(px, 0.26, 0.24), eng).rotation.x = 0.6;
+  }
+  // Front accessory pulleys + serpentine belt loop
+  for (const [py, pz, pr] of [[-0.08, 0, 0.09], [0.1, -0.15, 0.06], [0.1, 0.15, 0.065], [-0.05, 0.18, 0.065]]) {
+    mesh(cylX(pr, pr, 0.045, 24), M.chrome(), V(0.36, py, pz), eng);
+  }
+  // Front radiator core
+  mesh(new RoundedBoxGeometry(0.07, 0.36, 0.88, 2, 0.02), M.steel(), V(0.50, -0.02, 0), eng);
+
+  // 2) Transmission Gearbox + Center Driveshaft + Rear Differential (x = 0.92 -> -1.71)
+  mesh(cylX(0.16, 0.24, 0.56, 24), M.cast(), V(0.95, 0.34, 0), g);
+  rod(V(0.68, 0.32, 0), V(-1.62, 0.36, 0), 0.042, M.steel(), g);
+  mesh(new THREE.SphereGeometry(0.16, 22, 18), M.cast(), V(-1.71, 0.40, 0), g); // rear diff
+
+  // 3) Front & Rear Axles + Suspension Struts & Coil Springs (exact wheel centers: FL/FR x=1.37, RL/RR x=-1.71)
+  rod(V(1.37, 0.42, -0.98), V(1.37, 0.42, 0.98), 0.036, M.steel(), g);
+  rod(V(-1.71, 0.42, -0.98), V(-1.71, 0.42, 0.98), 0.040, M.steel(), g);
+  for (const [sx, sz] of [[1.37, -0.84], [1.37, 0.84], [-1.71, -0.84], [-1.71, 0.84]]) {
+    mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.38, 16), M.blue(), V(sx, 0.58, sz), g);
+    mesh(new THREE.TorusGeometry(0.065, 0.015, 8, 20), M.dark(), V(sx, 0.62, sz), g).rotation.x = Math.PI / 2;
+  }
+
+  // 4) Full Stainless Exhaust System (Manifold -> Catalytic Converter -> Mid Pipe -> Rear Muffler -> Twin Tips)
+  const exhCurve = new THREE.CatmullRomCurve3([
+    V(1.42, 0.34, 0.24), V(0.82, 0.22, 0.26), V(-0.15, 0.21, 0.24), V(-1.35, 0.24, 0.28), V(-2.08, 0.28, 0.34),
+  ]);
+  mesh(new THREE.TubeGeometry(exhCurve, 44, 0.034, 10), M.steel(), null, g);
+  mesh(cylX(0.085, 0.085, 0.36, 20), M.chrome(), V(0.18, 0.21, 0.25), g); // catalytic converter
+  mesh(new RoundedBoxGeometry(0.46, 0.16, 0.26, 2, 0.05), M.steel(), V(-1.82, 0.27, 0.32), g); // rear muffler
+  mesh(cylX(0.042, 0.042, 0.18, 16), M.chrome(), V(-2.14, 0.28, 0.34), g);
+
+  // 5) Under-seat Fuel Tank (x = -1.05)
+  mesh(new RoundedBoxGeometry(0.55, 0.16, 0.85, 2, 0.04), M.dark(), V(-1.05, 0.26, -0.10), g);
+
+  return g;
+}
+
+function buildCar(xray = true) {
+  const root = new THREE.Group();
+  const internals = buildCarInternals();
+  root.add(internals);
+
+  const shellHolder = new THREE.Group();
+  root.add(shellHolder);
+
+  const applyMode = (isXray) => {
+    const mats = makeCarMaterials(isXray);
+    shellHolder.traverse((m) => {
+      if (!m.isMesh) return;
+      const key = m.userData.carPart || m.name;
+      if (mats[key]) m.material = mats[key];
+      m.castShadow = !isXray || ["car_tires", "car_rims", "car_body_accent"].includes(key);
+      m.receiveShadow = true;
+    });
+    internals.visible = isXray;
+  };
+
+  loadCarGlb().then((tpl) => {
+    const clone = tpl.clone(true);
+    clone.traverse((m) => {
+      if (m.isMesh) m.userData.carPart = m.name;
+    });
+    shellHolder.add(clone);
+    applyMode(root.userData.xray ?? xray);
+  }).catch((e) => {
+    console.warn("GLB car fallback:", e);
+    // Clean fallback silhouette if offline
+    const fb = mesh(new RoundedBoxGeometry(4.6, 0.9, 1.9, 4, 0.22), M.glass(), V(0, 0.65, 0), shellHolder);
+    fb.userData.carPart = "car_body_paint";
+  });
+
+  root.userData.xray = xray;
+  const spots = {
+    front_left:  V(1.37, 0.42, -1.08),
+    front_right: V(1.37, 0.42,  1.08),
+    rear_left:   V(-1.71, 0.42, -1.09),
+    rear_right:  V(-1.71, 0.42,  1.09),
+    engine:      V(1.62, 0.56,  0),
+    under:       V(0.05, 0.28,  0),
+    rear_under:  V(-1.82, 0.34, 0.12),
+    cabin:       V(0.18, 0.72, -0.22),
+  };
+  return { root, spots, applyMode };
 }
 
 function glowTex() {
@@ -786,16 +917,20 @@ export class Stage {
     Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.5, far: 40 }); sun.shadow.bias = -0.0005;
     this.scene.add(sun, new THREE.HemisphereLight(0xffffff, 0xc8d2de, 0.6));
     this.sun = sun;
-    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.12 }));
+    const rim = new THREE.DirectionalLight(0xd8e8ff, 0.75);
+    rim.position.set(-6, 5, -5);
+    this.scene.add(rim);
+    this.floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.18 }));
     this.floor.rotation.x = -Math.PI / 2; this.floor.receiveShadow = true; this.scene.add(this.floor);
     this.controls = new OrbitControls(this.camera, canvas);
-    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, rotateSpeed: 0.7 });
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false, rotateSpeed: 0.7, maxPolarAngle: Math.PI * 0.49 });
     this.controls.addEventListener("start", () => { this.userTouched = performance.now(); this.camAnim = null; });
     this.glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), blending: THREE.NormalBlending, depthWrite: false, depthTest: false, transparent: true }));
     this.glow.visible = false; this.scene.add(this.glow);
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 64), new THREE.MeshBasicMaterial({ color: 0xff6a1c, transparent: true, depthTest: false, side: THREE.DoubleSide }));
     this.ring.visible = false; this.scene.add(this.ring);
-    this.pulse = 0; this.mode = "assembled"; this.explodeT = 0; this.explodeTarget = 0; this.crankA = 0; this.spinOn = true;
+    this.pulse = 0; this.mode = "assembled"; this.explodeT = 0; this.explodeTarget = 0; this.crankA = 0; this.spinOn = true; this.xrayOn = true;
+    loadCarGlb().catch(() => {}); // Preload realistic 3D car silently in background!
     this.clock = new THREE.Clock();
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement);
     this.resize();
@@ -822,14 +957,23 @@ export class Stage {
   }
   showCar(spot) {
     this.clear();
-    this.car = buildCar(); this.scene.add(this.car.root);
+    this.car = buildCar(this.xrayOn); this.scene.add(this.car.root);
     this.floor.position.y = 0;
     const p = this.car.spots[spot] || this.car.spots.engine;
-    this.glow.position.copy(p); this.glow.scale.setScalar(1.1); this.glow.visible = true;
-    this.ring.position.copy(p); this.ring.rotation.x = -Math.PI / 2; this.ring.visible = true; this.ringBase = 0.25;
-    this.camera.position.set(6.5, 4.2, 8.5); this.controls.target.set(0, 0.6, 0);
-    this.fitTo(V(0, 0.6, 0), 2.9, V(1.1, 0.7, -1.4).add(V(0, 0, p.z > 0 ? 2.4 : 0)), 2.0);
+    this.glow.position.copy(p); this.glow.scale.setScalar(1.05); this.glow.visible = true;
+    this.ring.position.copy(p); this.ring.rotation.x = -Math.PI / 2; this.ring.visible = true; this.ringBase = 0.24;
+    const sideZ = p.z > 0.2 ? 1.45 : -1.45;
+    const fitR = this.camera.aspect < 0.95 ? 3.85 : 2.85;
+    this.camera.position.set(5.4, 2.8, sideZ * 4.2); this.controls.target.set(0, 0.52, 0);
+    this.fitTo(V(0, 0.52, 0), fitR, V(1.35, 0.58, sideZ), 1.6);
     this.carSpot = p;
+  }
+  setXray(on) {
+    this.xrayOn = !!on;
+    if (this.car) {
+      this.car.root.userData.xray = this.xrayOn;
+      this.car.applyMode(this.xrayOn);
+    }
   }
   zoomToSpot(dur = 1.0) { if (this.carSpot) this.fitTo(this.carSpot, 1.3, this.camera.position.clone().sub(this.carSpot), dur); }
   showAssembly(asmName, hotKey, side) {

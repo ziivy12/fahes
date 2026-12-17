@@ -1,12 +1,12 @@
-import { CATEGORIES, FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=7";
-import { Stage } from "./scene3d.js?v=7";
-import { SOUND_SAMPLES } from "./samples.js?v=7";
+import { CATEGORIES, FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=8";
+import { Stage } from "./scene3d.js?v=8";
+import { SOUND_SAMPLES } from "./samples.js?v=8";
 import {
   ANALYSIS_SR, MAX_RECORD_S, MAX_ANALYSIS_S, MIN_CLIP_S,
   isVideoBlob, extractAudioPcm, findBestWindow, conditionPcm,
   encodeWav, buildAnalysisWav, blobToBase64, analyzeAcousticDsp,
   drawSpectrogramCanvas, spectrogramPngBase64,
-} from "./audio-engine.js?v=7";
+} from "./audio-engine.js?v=8";
 
 const API = "https://ndivzngrcfqasrrnbqpc.supabase.co/functions/v1/sammaa";
 const HIST_KEY = "fahes_history_v2";
@@ -707,7 +707,15 @@ function toAssembly(mode = "assembled", overrideFaultId = null) {
 
 function setSeg(m) {
   for (const b of $("viewSeg").children) b.classList.toggle("on", b.dataset.m === m);
+  $("xrayBtn").hidden = m !== "car";
 }
+$("xrayBtn").onclick = (e) => {
+  if (!stage) return;
+  const next = !stage.xrayOn;
+  stage.setXray(next);
+  e.target.classList.toggle("on", next);
+  e.target.textContent = next ? "أشعة X" : "هيكل كامل";
+};
 $("viewSeg").onclick = (e) => {
   const b = e.target.closest("button");
   if (!b || !result) return;
@@ -717,7 +725,10 @@ $("viewSeg").onclick = (e) => {
   setSeg(m);
   stage.setMode(m);
 };
-$("resetBtn").onclick = () => { if (stage?.asm) { setSeg("assembled"); stage.reset(); } };
+$("resetBtn").onclick = () => {
+  if (stage?.asm) { setSeg("assembled"); stage.reset(); }
+  else if (stage?.car && result) stage.showCar(locate(result));
+};
 $("spinBtn").onclick = (e) => { if (!stage) return; stage.spinOn = !stage.spinOn; e.target.classList.toggle("on", stage.spinOn); };
 $("open3d").onclick = open3D;
 
