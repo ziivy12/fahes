@@ -35,13 +35,76 @@ function fft(re, im) {
   }
 }
 
-/* ---------------- Robust Audio/Video Decoding ---------------- */
+/* ---------------- Universal Audio & Video Extraction (4-Tier Pipeline) ---------------- */
+export function isVideoBlob(blob) {
+  const type = String(blob?.type || "").toLowerCase();
+  const name = String(blob?.name || "").toLowerCase();
+  return type.startsWith("video/") || /\.(mp4|mov|m4v|webm|mkv|3gp|3g2|avi|ogv|mts|m2ts|flv|wmv)$/.test(name);
+}
+
+let _mbPromise = null;
+function loadMediabunny() {
+  if (!_mbPromise) {
+    _mbPromise = import("https://cdn.jsdelivr.net/npm/mediabunny@1/+esm")
+      .catch(() => import("https://esm.sh/mediabunny@1"))
+      .catch((err) => { _mbPromise = null; throw err; });
+  }
+  return _mbPromise;
+}
+
+function mixAudioBufferToMono(ab) {
+  const n = ab.length;
+  const ch = ab.numberOfChannels || 1;
+  if (ch === 1) return new Float32Array(ab.getChannelData(0));
+  const out = new Float32Array(n);
+  const inv = 1 / ch;
+  for (let c = 0; c < ch; c++) {
+    const d = ab.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] += d[i] * inv;
+  }
+  return out;
+}
+
+function resamplePcmLinear(pcm, fromSr, toSr) {
+  if (!pcm.length || fromSr === toSr) return pcm;
+  const ratio = fromSr / toSr;
+  const outLen = Math.max(1, Math.floor(pcm.length / ratio));
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = pcm[idx] || 0;
+    const b = pcm[Math.min(pcm.length - 1, idx + 1)] || a;
+    out[i] = a + (b - a) * frac;
+  }
+  return out;
+}
+
+async function resampleMonoPcm(pcm, fromSr, toSr) {
+  if (!pcm.length || fromSr === toSr) return pcm;
+  try {
+    const outLen = Math.max(1, Math.ceil((pcm.length / fromSr) * toSr));
+    const off = new OfflineAudioContext(1, outLen, toSr);
+    const buf = off.createBuffer(1, pcm.length, fromSr);
+    buf.getChannelData(0).set(pcm);
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start(0);
+    const rendered = await off.startRendering();
+    return new Float32Array(rendered.getChannelData(0));
+  } catch {
+    return resamplePcmLinear(pcm, fromSr, toSr);
+  }
+}
+
 export async function decodeMediaBlob(blob) {
   const ac = new (window.AudioContext || window.webkitAudioContext)();
   try {
     const ab = await blob.arrayBuffer();
-    const buf = await ac.decodeAudioData(ab.slice(0));
-    await ac.close();
+    const buf = await ac.decodeAudioData(ab);
+    await ac.close().catch(() => {});
     return buf;
   } catch (err) {
     await ac.close().catch(() => {});
@@ -51,15 +114,232 @@ export async function decodeMediaBlob(blob) {
 
 /* ---------------- Mono 24kHz Conditioning + Smart Active Window ---------------- */
 export async function resampleMono(audioBuffer, { maxSeconds = MAX_RECORD_S, sr = ANALYSIS_SR } = {}) {
-  const dur = Math.min(audioBuffer.duration, Math.max(maxSeconds, 60));
+  const dur = Math.min(audioBuffer.duration, Math.max(maxSeconds, 45));
   const length = Math.max(1, Math.ceil(dur * sr));
-  const off = new OfflineAudioContext(1, length, sr);
-  const src = off.createBufferSource();
-  src.buffer = audioBuffer;
-  src.connect(off.destination);
-  src.start(0, 0, dur);
-  const rendered = await off.startRendering();
-  return new Float32Array(rendered.getChannelData(0));
+  try {
+    const off = new OfflineAudioContext(1, length, sr);
+    const src = off.createBufferSource();
+    src.buffer = audioBuffer;
+    src.connect(off.destination);
+    src.start(0, 0, dur);
+    const rendered = await off.startRendering();
+    return new Float32Array(rendered.getChannelData(0));
+  } catch {
+    const mono = mixAudioBufferToMono(audioBuffer);
+    const maxN = Math.min(mono.length, Math.ceil(dur * audioBuffer.sampleRate));
+    return resamplePcmLinear(mono.subarray(0, maxN), audioBuffer.sampleRate, sr);
+  }
+}
+
+// Tier 1 & 2: Streaming demuxer via Mediabunny (handles MP4, iPhone MOV/HEVC, WebM, MKV, large 4K videos without blowing RAM!)
+async function extractWithMediabunny(blob, { sr = ANALYSIS_SR, maxSeconds = 45, onStatus } = {}) {
+  onStatus?.("جاري قراءة مسار الصوت من الفيديو…");
+  const mb = await loadMediabunny();
+  const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(blob) });
+  try {
+    const track = await input.getPrimaryAudioTrack();
+    if (!track) {
+      const err = new Error("NO_AUDIO_TRACK");
+      err.code = "NO_AUDIO_TRACK";
+      throw err;
+    }
+
+    // Sub-path 1A: Direct WebCodecs streaming decode (Chrome, Edge, Safari 16.4+, Android, iOS 16.4+)
+    if (await track.canDecode().catch(() => false)) {
+      onStatus?.("جاري استخراج الصوت بدقة عالية…");
+      const sink = new mb.AudioBufferSink(track);
+      const chunks = [];
+      let totalSamples = 0;
+      let srcSr = 0;
+      const maxSamplesCap = 48000 * (maxSeconds + 2);
+      for await (const wrapped of sink.buffers(0, maxSeconds)) {
+        const b = wrapped?.buffer;
+        if (!b || !b.length) continue;
+        if (!srcSr) srcSr = b.sampleRate;
+        const mono = mixAudioBufferToMono(b);
+        chunks.push(mono);
+        totalSamples += mono.length;
+        if (totalSamples >= maxSamplesCap) break;
+      }
+      if (totalSamples > 0 && srcSr > 0) {
+        const merged = new Float32Array(totalSamples);
+        let offset = 0;
+        for (const c of chunks) { merged.set(c, offset); offset += c.length; }
+        return await resampleMonoPcm(merged, srcSr, sr);
+      }
+    }
+
+    // Sub-path 1B: Zero-transcode audio-only remux (strips video track!) -> native AudioContext.decodeAudioData
+    // Works on older iOS Safari & Firefox where WebCodecs AudioDecoder isn't enabled for AAC!
+    onStatus?.("جاري فصل مسار الصوت عن الفيديو…");
+    const codec = String(track.codec || "").toLowerCase();
+    const target = new mb.BufferTarget();
+    let format;
+    if (codec === "opus" || codec === "vorbis") format = new mb.WebMOutputFormat();
+    else if (codec.startsWith("pcm")) format = new mb.WavOutputFormat();
+    else if (codec === "mp3" && mb.Mp3OutputFormat) format = new mb.Mp3OutputFormat();
+    else format = new mb.Mp4OutputFormat();
+
+    const output = new mb.Output({ format, target });
+    const conv = await mb.Conversion.init({
+      input,
+      output,
+      video: { discard: true },
+      audio: { forceTranscode: false },
+      trim: { start: 0, end: maxSeconds },
+    });
+    if (!conv.isValid) throw new Error("REMUX_INVALID");
+    await conv.execute();
+    if (!target.buffer || target.buffer.byteLength < 64) throw new Error("REMUX_EMPTY");
+
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      const audioBuf = await ac.decodeAudioData(target.buffer.slice(0));
+      await ac.close().catch(() => {});
+      return await resampleMono(audioBuf, { maxSeconds, sr });
+    } catch (e) {
+      await ac.close().catch(() => {});
+      throw e;
+    }
+  } finally {
+    try { input.dispose?.(); } catch {}
+  }
+}
+
+// Tier 4: Off-screen <video> element silent capture fallback (handles AVI/3GP or offline CDN)
+async function extractWithMediaElement(blob, { sr = ANALYSIS_SR, maxSeconds = 15, onStatus } = {}) {
+  onStatus?.("جاري استخراج الصوت من الفيديو عبر المشغّل…");
+  const url = URL.createObjectURL(blob);
+  const el = document.createElement(isVideoBlob(blob) ? "video" : "audio");
+  el.src = url;
+  el.playsInline = true;
+  el.preload = "auto";
+  el.crossOrigin = "anonymous";
+  el.style.cssText = "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-9999px;";
+  document.body.appendChild(el);
+
+  const ac = new (window.AudioContext || window.webkitAudioContext)();
+  try {
+    await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error("MEDIA_META_TIMEOUT")), 8000);
+      el.onloadedmetadata = () => { clearTimeout(to); resolve(); };
+      el.onerror = () => { clearTimeout(to); reject(new Error("MEDIA_LOAD_ERR")); };
+    });
+
+    const targetDur = Math.min(maxSeconds, Number.isFinite(el.duration) && el.duration > 0 ? el.duration : maxSeconds);
+    if (ac.state === "suspended") await ac.resume().catch(() => {});
+
+    const src = ac.createMediaElementSource(el);
+    const proc = ac.createScriptProcessor(4096, 1, 1);
+    const silentGain = ac.createGain();
+    silentGain.gain.value = 0;
+
+    const chunks = [];
+    let total = 0;
+    proc.onaudioprocess = (ev) => {
+      const ch = ev.inputBuffer.getChannelData(0);
+      chunks.push(new Float32Array(ch));
+      total += ch.length;
+    };
+
+    src.connect(proc);
+    proc.connect(silentGain);
+    silentGain.connect(ac.destination);
+
+    el.preservesPitch = false;
+    el.webkitPreservesPitch = false;
+    try { el.playbackRate = 2; } catch {}
+    await el.play();
+
+    await new Promise((resolve) => {
+      const hardMs = Math.min(20000, Math.max(4000, Math.ceil((targetDur / Math.max(1, el.playbackRate)) * 1000) + 1800));
+      const hardTimer = setTimeout(resolve, hardMs);
+      const poll = setInterval(() => {
+        if (el.ended || el.currentTime >= targetDur - 0.05) {
+          clearInterval(poll); clearTimeout(hardTimer); resolve();
+        }
+      }, 120);
+      el.onended = () => { clearInterval(poll); clearTimeout(hardTimer); resolve(); };
+    });
+
+    el.pause();
+    src.disconnect();
+    proc.disconnect();
+    silentGain.disconnect();
+
+    if (!total) throw new Error("MEDIA_EMPTY");
+    const merged = new Float32Array(total);
+    let off = 0;
+    for (const c of chunks) { merged.set(c, off); off += c.length; }
+
+    // Check if audio is completely silent
+    let peak = 0;
+    for (let i = 0; i < merged.length; i += 16) { const a = Math.abs(merged[i]); if (a > peak) peak = a; }
+    if (peak < 1e-5) {
+      const err = new Error("NO_AUDIO_TRACK");
+      err.code = "NO_AUDIO_TRACK";
+      throw err;
+    }
+
+    // Account for playbackRate time-compression if browser sped up PCM output
+    const effectiveSr = Math.round(ac.sampleRate * Math.max(1, el.playbackRate || 1));
+    return await resampleMonoPcm(merged, effectiveSr, sr);
+  } finally {
+    try { el.pause(); el.removeAttribute("src"); el.load(); } catch {}
+    el.remove();
+    URL.revokeObjectURL(url);
+    await ac.close().catch(() => {});
+  }
+}
+
+// Unified entry point: handles ANY audio or video file reliably across iOS Safari, Android Chrome, and Desktop!
+export async function extractAudioPcm(blob, { sr = ANALYSIS_SR, maxSeconds = 45, onStatus } = {}) {
+  const video = isVideoBlob(blob);
+  const large = (blob?.size || 0) > 18 * 1024 * 1024;
+  const errors = [];
+
+  // Path 1: Small pure audio files -> instant native decodeAudioData first (~50ms, zero network)
+  if (!video && !large) {
+    try {
+      onStatus?.("جاري قراءة ملف الصوت…");
+      const audioBuf = await decodeMediaBlob(blob);
+      return await resampleMono(audioBuf, { maxSeconds, sr });
+    } catch (e) {
+      errors.push("native:" + (e?.message || e));
+    }
+  }
+
+  // Path 2: ALL videos (MP4/MOV/HEVC/WebM/MKV) & large files & fallback audio -> Mediabunny streaming extractor
+  try {
+    return await extractWithMediabunny(blob, { sr, maxSeconds, onStatus });
+  } catch (e) {
+    if (e?.code === "NO_AUDIO_TRACK" || e?.message === "NO_AUDIO_TRACK") throw e;
+    errors.push("mb:" + (e?.message || e));
+  }
+
+  // Path 3: Native decodeAudioData fallback (for videos <= 80 MB if Mediabunny CDN unavailable/unsupported container)
+  if ((video || large) && (blob?.size || 0) <= 80 * 1024 * 1024) {
+    try {
+      onStatus?.("جاري فك ترميز الصوت…");
+      const audioBuf = await decodeMediaBlob(blob);
+      return await resampleMono(audioBuf, { maxSeconds, sr });
+    } catch (e) {
+      errors.push("nativeFallback:" + (e?.message || e));
+    }
+  }
+
+  // Path 4: Off-screen <video>/<audio> element silent capture fallback (AVI, 3GP, unusual containers)
+  try {
+    return await extractWithMediaElement(blob, { sr, maxSeconds: Math.min(15, maxSeconds), onStatus });
+  } catch (e) {
+    if (e?.code === "NO_AUDIO_TRACK" || e?.message === "NO_AUDIO_TRACK") throw e;
+    errors.push("mediaEl:" + (e?.message || e));
+  }
+
+  console.warn("All audio extraction tiers failed:", errors);
+  const err = new Error("DECODE_FAILED");
+  err.details = errors;
+  throw err;
 }
 
 // Find the most informative <= MAX_ANALYSIS_S window in a long recording

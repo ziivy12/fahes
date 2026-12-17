@@ -1,12 +1,12 @@
-import { FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=4";
-import { Stage } from "./scene3d.js?v=4";
-import { SOUND_SAMPLES } from "./samples.js?v=4";
+import { FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=5";
+import { Stage } from "./scene3d.js?v=5";
+import { SOUND_SAMPLES } from "./samples.js?v=5";
 import {
   ANALYSIS_SR, MAX_RECORD_S, MAX_ANALYSIS_S, MIN_CLIP_S,
-  decodeMediaBlob, resampleMono, findBestWindow, conditionPcm,
+  isVideoBlob, extractAudioPcm, findBestWindow, conditionPcm,
   encodeWav, buildAnalysisWav, blobToBase64, analyzeAcousticDsp,
   drawSpectrogramCanvas, spectrogramPngBase64,
-} from "./audio-engine.js?v=4";
+} from "./audio-engine.js?v=5";
 
 const API = "https://ndivzngrcfqasrrnbqpc.supabase.co/functions/v1/sammaa";
 const HIST_KEY = "fahes_history_v2";
@@ -210,11 +210,16 @@ function stopRec() {
   $("recHint").textContent = "جاري تجهيز الصوت واستخراج الطيف الترددي…";
 }
 
-/* ---------- Upload + Drag & Drop ---------- */
-$("fileIn").onchange = (e) => {
-  const f = e.target.files[0];
-  if (f) loadBlob(f, f.name.replace(/\.[^.]+$/, "").slice(0, 28), { autoDiagnose: true });
-  e.target.value = "";
+/* ---------- Upload + Drag & Drop (All Audio + All Phone/Desktop Videos!) ---------- */
+$("fileIn").onchange = async (e) => {
+  const inputEl = e.target;
+  const f = inputEl.files?.[0];
+  if (!f) return;
+  try {
+    await loadBlob(f, f.name.replace(/\.[^.]+$/, "").slice(0, 28), { autoDiagnose: true });
+  } finally {
+    inputEl.value = "";
+  }
 };
 
 const dropZone = $("dropZone");
@@ -227,32 +232,100 @@ dropZone.addEventListener("drop", (e) => {
 
 $("pickSampleJump").onclick = () => $("soundLibrary").scrollIntoView({ behavior: "smooth" });
 
-/* ---------- Load & Condition Clip (0.35s – 25s supported!) ---------- */
+function setExtracting(on, msg = "جاري استخراج الصوت من الفيديو…") {
+  $("extractBar").hidden = !on;
+  if (on) $("extractTxt").textContent = msg;
+}
+
+/* ---------- Load & Condition Clip (0.35s – 45s audio OR ANY video!) ---------- */
 async function loadBlob(blob, name, { autoDiagnose = false } = {}) {
   hideErr();
   stopAudio();
   stopLibPreview();
+  const fromVideo = isVideoBlob(blob);
+  setExtracting(true, fromVideo ? "جاري استخراج الصوت من الفيديو…" : "جاري قراءة وتجهيز الصوت…");
   try {
-    const audioBuf = await decodeMediaBlob(blob);
-    if (audioBuf.duration < MIN_CLIP_S) {
-      showErr("التسجيل قصير جداً (أقل من 0.4 ثانية) — جرّب تسجيل ثانية واحدة على الأقل.", false);
+    const fullPcm = await extractAudioPcm(blob, {
+      sr: ANALYSIS_SR,
+      maxSeconds: 45,
+      onStatus: (m) => setExtracting(true, m),
+    });
+    const fullDur = fullPcm.length / ANALYSIS_SR;
+    if (fullDur < MIN_CLIP_S) {
+      setExtracting(false);
       resetRec();
+      showErr("التسجيل قصير جداً (أقل من 0.4 ثانية) — جرّب فيديو أو تسجيل ثانية واحدة على الأقل.", false);
       return;
     }
-    const fullPcm = await resampleMono(audioBuf, { maxSeconds: 60, sr: ANALYSIS_SR });
-    // Auto-extract the most informative <= 12s window for long files
+    // Auto-extract the most informative <= 12s window for long files/videos
     const win = findBestWindow(fullPcm, ANALYSIS_SR, MAX_ANALYSIS_S);
     const sliced = fullPcm.slice(Math.floor(win.startS * ANALYSIS_SR), Math.floor(win.endS * ANALYSIS_SR));
-    buildClipFromRawPcm(sliced, name, fullPcm.length / ANALYSIS_SR > MAX_ANALYSIS_S + 0.5 ? win : null);
+    setExtracting(false);
+    buildClipFromRawPcm(sliced, name, fullDur > MAX_ANALYSIS_S + 0.5 ? win : null, fromVideo);
     if (autoDiagnose) $("goBtn").click();
   } catch (e) {
-    console.error(e);
-    showErr("ما قدرنا نقرأ هذا الملف. جرّب التسجيل المباشر أو ملف MP3 / WAV / M4A / MP4 قياسي.", false);
+    setExtracting(false);
+    if (e?.code === "NO_AUDIO_TRACK" || e?.message === "NO_AUDIO_TRACK") {
+      console.warn("Uploaded video has no audio track");
+      resetRec();
+      showErr("هذا الفيديو صامت ولا يحتوي على مسار صوتي! ارفع فيديو فيه صوت أو سجّل الصوت مباشرة.", false);
+      return;
+    }
+    console.warn("loadBlob fallback:", e);
+    // Tier-5 Server Multimodal Video Fallback for small exotic phone videos (<= 4.8 MB)
+    if (fromVideo && blob.size > 0 && blob.size <= 4_800_000) {
+      await diagnoseRawVideoFallback(blob, name);
+      return;
+    }
     resetRec();
+    showErr("تعذّرت قراءة الصوت من هذا الملف. جرّب فيديو MP4/MOV فيه صوت، أو سجّل الصوت مباشرة بالمايك.", false);
   }
 }
 
-function buildClipFromRawPcm(rawPcm, name, trimmedWin = null) {
+async function diagnoseRawVideoFallback(blob, name) {
+  const mime = /^video\/(mp4|quicktime|webm|3gpp|x-matroska)$/.test(blob.type) ? blob.type : "video/mp4";
+  // Populate clipArea cleanly so loading + verdict + 3D work seamlessly
+  const silentPcm = new Float32Array(ANALYSIS_SR * 2);
+  buildClipFromRawPcm(silentPcm, name, null, true);
+  $("clipTitle").textContent = "تحليل الصوت مباشرة من الفيديو 🎬";
+  $("clipMeta").textContent = `${name} · ${(blob.size / (1024 * 1024)).toFixed(1)}MB`;
+  $("dspStrip").innerHTML = `<span class="dsp-tag">وضع التحليل المباشر للفيديو: <b>Multimodal Video AI</b></span>`;
+
+  hideErr();
+  $("clipBtns").hidden = true;
+  $("listening").hidden = false;
+  $("verdict").hidden = true;
+  $("listenSub").textContent = "استخراج وتحليل صوت العطل مباشرة من الفيديو…";
+
+  const ctx = {
+    car: $("car").value.trim(),
+    where: picked($("whereChips"))[0] || "",
+    when: picked($("whenChips")),
+    notes: $("notes").value.trim(),
+  };
+  try {
+    const vidB64 = await blobToBase64(blob);
+    const r = await fetch(API, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ audio: { mime, data: vidB64 }, ctx }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.ok) throw new Error(j.error || "ai");
+    lastResp = j;
+    showResult(j.result, j);
+    saveHistory(j.result, ctx.car);
+  } catch (e) {
+    resetRec();
+    showErr(e.message === "rate"
+      ? "وصلت الحد المسموح من التشخيصات لهذي الساعة. جرّب بعد قليل."
+      : "تعذّر تحليل هذا الفيديو حالياً. جرّب فيديو أقصر (أقل من 15 ثانية) أو سجّل الصوت مباشرة.", false);
+  } finally {
+    $("listening").hidden = true;
+  }
+}
+
+function buildClipFromRawPcm(rawPcm, name, trimmedWin = null, fromVideo = false) {
   const pcm = conditionPcm(rawPcm, { denoise: denoiseOn, sr: ANALYSIS_SR });
   const wav = encodeWav(pcm, ANALYSIS_SR);
   const analysisWav = buildAnalysisWav(pcm, ANALYSIS_SR);
@@ -260,7 +333,7 @@ function buildClipFromRawPcm(rawPcm, name, trimmedWin = null) {
   const dur = pcm.length / ANALYSIS_SR;
 
   if (clip?.url) URL.revokeObjectURL(clip.url);
-  clip = { rawPcm, pcm, wav, analysisWav, url: URL.createObjectURL(wav), dur, dsp, name, denoise: denoiseOn };
+  clip = { rawPcm, pcm, wav, analysisWav, url: URL.createObjectURL(wav), dur, dsp, name, denoise: denoiseOn, fromVideo };
 
   // Auto-enable loop for very short clips (< 2.8s)
   loopOn = dur < 2.8;
@@ -276,7 +349,7 @@ function buildClipFromRawPcm(rawPcm, name, trimmedWin = null) {
   $("goBtn").disabled = false;
 
   const trimNote = trimmedWin ? ` · أُختير أوضح ${Math.round(dur)} ث` : (dsp.shortClip ? " · صوت قصير ⚡" : "");
-  $("clipTitle").textContent = `ملف الصوت جاهز${trimNote}`;
+  $("clipTitle").textContent = `${fromVideo ? "تم استخراج الصوت من الفيديو ✓" : "ملف الصوت جاهز"}${trimNote}`;
   $("clipMeta").textContent = `${name}.wav · ${dur < 10 ? dur.toFixed(1) + "s" : fmt(dur)}`;
   renderDspStrip(dsp);
   requestAnimationFrame(() => drawWave($("clipWave"), pcm, { bar: 2.2, gap: 1.4, onsets: dsp.onsets, dur }));
@@ -299,6 +372,7 @@ function renderDspStrip(dsp) {
 
 function resetRec() {
   stopAudio();
+  setExtracting(false);
   mountCtx(false);
   $("recArea").hidden = false;
   $("clipArea").hidden = true;
@@ -710,20 +784,20 @@ $("shareBtn").onclick = async () => {
   setTimeout(() => ($("shareBtn").textContent = "مشاركة النتيجة مع الـ 3D"), 1800);
 };
 
-/* ---------- Errors (never corrupts layout!) ---------- */
+/* ---------- Errors (never corrupts layout & never wiped by resetRec!) ---------- */
 function showErr(msg, showRetry = true) {
-  $("errTxt").textContent = msg;
-  $("retryBtn").hidden = !showRetry;
-  $("err").hidden = false;
   if ($("clipArea").hidden) {
-    // Show inline error cleanly under dropZone without exposing empty clipArea
-    $("recHint").textContent = msg;
-    $("recHint").style.color = "#ffb4b4";
-    setTimeout(() => { $("recHint").style.color = ""; }, 5000);
     $("err").hidden = true;
+    $("homeErrTxt").textContent = msg;
+    $("homeErr").hidden = false;
+  } else {
+    $("homeErr").hidden = true;
+    $("errTxt").textContent = msg;
+    $("retryBtn").hidden = !showRetry;
+    $("err").hidden = false;
   }
 }
-function hideErr() { $("err").hidden = true; }
+function hideErr() { $("err").hidden = true; $("homeErr").hidden = true; }
 
 /* ---------- Interactive Real Mechanic Sound Library ---------- */
 const libAudio = new Audio();

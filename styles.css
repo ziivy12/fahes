@@ -162,6 +162,17 @@ h1 em { font-style: normal; color: var(--or); }
 
 .rec-hint { text-align: center; color: var(--tx2); font-size: 14px; margin: 4px 0 12px; }
 .rec-sub { font-size: 12.5px; color: var(--mut); margin-top: 8px; }
+.sr-file {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+}
+.extract-bar {
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+  margin: 0 auto 12px; padding: 9px 16px; border-radius: 999px;
+  background: #151c2b; border: 1px solid #ff731566; color: var(--or2);
+  font-size: 13.5px; font-weight: 600;
+}
+.extract-bar[hidden] { display: none; }
 .rec-meter-row { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 4px 0 8px; }
 .rec-time { font-family: "JetBrains Mono", monospace; font-size: 22px; font-weight: 700; direction: ltr; color: var(--or2); }
 .level-pill {
