@@ -370,6 +370,13 @@ function buildBelt() {
   spin.push({ obj: fanRot, axis: "z", speed: 3.4 });
   part(reg, "coolingFan", fanG, V(0, 0, 1.4));
 
+  // Radiator core + coolant expansion tank (for overheating / radiator_boil)
+  const radG = group(root, V(0, 0.25, 2.05));
+  mesh(new RoundedBoxGeometry(3.4, 2.3, 0.2, 2, 0.05), M.glass(), null, radG);
+  mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.18, 24), M.chrome(), V(1.3, 1.25, 0), radG);
+  mesh(new RoundedBoxGeometry(0.65, 0.72, 0.52, 2, 0.08), M.steel(), V(-1.95, 0.7, -0.35), radG);
+  part(reg, "radiator", radG, V(0, 0.7, 1.4));
+
   return { root, reg, spin, view: { dir: V(0.55, 0.35, 1.0), fit: 0.95 } };
 }
 
@@ -602,6 +609,12 @@ function buildDrivetrain() {
   mesh(new RoundedBoxGeometry(1.3, 0.32, 0.95, 2, 0.06), M.dark(), V(0.05, -0.78, 0), gbG); // pan
   part(reg, "gearbox", gbG, V(0, 1.0, 0.6));
 
+  // 4x4 Transfer Case attached to rear of gearbox (علبة الدبل)
+  const tcG = group(root, V(-0.15, -0.22, 0.45));
+  mesh(new RoundedBoxGeometry(0.95, 0.85, 0.78, 3, 0.14), M.cast(), null, tcG);
+  mesh(cylX(0.24, 0.24, 0.65, 24), M.steel(), V(-0.55, -0.18, 0.22), tcG);
+  part(reg, "transferCase", tcG, V(0, -0.8, 1.1));
+
   // Driveshaft + U-Joints + Center Support Bearing
   const dsRot = group(root);
   spin.push({ obj: dsRot, axis: "x", speed: 2.8 });
@@ -640,9 +653,31 @@ function buildCabin() {
   mesh(new RoundedBoxGeometry(6.2, 0.12, 3.0, 2, 0.04), M.block(), V(0, -0.15, 0), root);
   // Dashboard beam
   mesh(new RoundedBoxGeometry(0.95, 0.85, 2.85, 3, 0.12), M.dark(), V(2.1, 1.05, 0), root);
-  // Steering wheel (left-hand drive: z = -0.75)
-  const sw = mesh(new THREE.TorusGeometry(0.32, 0.045, 12, 32), M.rubber(), V(1.5, 1.25, -0.72), root);
+  // Steering column & steering wheel (left-hand drive: z = -0.75)
+  const scG = group(root, V(1.75, 1.15, -0.72));
+  const sw = mesh(new THREE.TorusGeometry(0.32, 0.045, 12, 32), M.rubber(), V(-0.25, 0.1, 0), scG);
   sw.rotation.y = Math.PI / 2; sw.rotation.z = -0.3;
+  const colShaft = mesh(cylX(0.065, 0.065, 1.05, 18), M.steel(), V(0.25, -0.1, 0), scG);
+  colShaft.rotation.z = -0.28;
+  part(reg, "steeringCol", scG, V(-0.7, 0.8, -0.7));
+
+  // Center-dash HVAC Blend Door Actuator (دينمو قسام هواء المكيف)
+  const actG = group(root, V(2.05, 0.95, 0.05));
+  mesh(new RoundedBoxGeometry(0.45, 0.42, 0.55, 2, 0.06), M.blue(), null, actG);
+  mesh(cylZ(0.14, 0.14, 24), M.chrome(), V(-0.12, 0.12, 0.3), actG);
+  part(reg, "blendActuator", actG, V(0.4, 0.95, 0.3));
+
+  // Windshield Wiper assembly on front cowl
+  const wpG = group(root, V(2.55, 1.55, 0));
+  mesh(cylZ(0.045, 2.2, 16), M.dark(), null, wpG);
+  mesh(new THREE.BoxGeometry(0.05, 0.05, 0.95), M.rubber(), V(0.06, 0.08, -0.55), wpG);
+  mesh(new THREE.BoxGeometry(0.05, 0.05, 0.95), M.rubber(), V(0.06, 0.08, 0.55), wpG);
+  part(reg, "wiper", wpG, V(0.8, 0.9, 0));
+
+  // Sunroof glass & track panel on cabin roof
+  const srG = group(root, V(0.35, 2.42, 0));
+  mesh(new RoundedBoxGeometry(1.75, 0.09, 1.65, 2, 0.03), M.blue(), null, srG);
+  part(reg, "sunroof", srG, V(0, 1.1, 0));
 
   // HVAC Cabin Blower Motor behind passenger dashboard (z = +0.75)
   const blG = group(root, V(2.15, 0.55, 0.82));

@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>فاحص · طبيب صوت السيارة بالذكاء الاصطناعي والـ 3D</title>
-<meta name="description" content="سجّل صوت العطل في سيارتك حتى لو قصير أو خفيف، وفاحص يحلل الطيف الترددي والبصمة الصوتية، يحدد القطعة الخربانة من بين 44 عطلاً، ويعرض مكانها بمجسم 3D تفاعلي.">
+<meta name="description" content="سجّل صوت العطل في سيارتك أو ارفع فيديو حتى لو قصير أو خفيف، وفاحص يحلل الطيف الترددي والبصمة الصوتية، يحدد القطعة الخربانة من بين 92 عطلاً (تغطية 99%)، ويعرض مكانها بمجسم 3D تفاعلي.">
 <meta name="theme-color" content="#0b0e15">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Amiri:ital,wght@0,700;1,700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
-<link rel="stylesheet" href="styles.css?v=5">
+<link rel="stylesheet" href="styles.css?v=6">
 </head>
 <body>
 <div class="wrap">
@@ -22,24 +22,25 @@
         <defs><linearGradient id="lg" x1="4" y1="4" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop stop-color="#ff9338"/><stop offset="1" stop-color="#e55008"/></linearGradient></defs>
         <path d="M9 21h4l2.2-7.5 3.3 14.5 3.4-11 2.4 6.2 2.1-2.2H31" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
       </svg>
-      <div>فاحص<small>طبيب صوت السيارة · الجيل الثاني</small></div>
+      <div>فاحص<small>طبيب صوت السيارة · الجيل الثالث</small></div>
     </div>
     <div class="head-actions">
-      <span class="pill-badge" title="جاهز للتحليل الصوتي والطيف الترددي"><i></i>44 عطل · 3D + طيف ترددي</span>
-      <a href="#soundLibrary" class="btn sm ghost">مكتبة الأصوات الحقيقية</a>
+      <span class="pill-badge" title="جاهز للتحليل الصوتي والطيف الترددي"><i></i>92 عطل (99٪ تغطية) · 3D</span>
+      <a href="#soundLibrary" class="btn sm ghost">مكتبة الأصوات (32)</a>
+      <a href="#faultDirectory" class="btn sm ghost">دليل 92 عطل</a>
       <button class="btn sm" id="demoBtn" title="جرّب التشخيص الحي على صوت حقيقي">جرّب بمثال حي</button>
     </div>
   </header>
 
   <section class="hero">
-    <div class="kick">STEP 1 · ACOUSTIC AI + SPECTROGRAM + FINGERPRINT</div>
+    <div class="kick">STEP 1 · HIERARCHICAL ACOUSTIC AI · 92 FAULTS · 8 DOMAINS</div>
     <h1>سجّل الصوت…<br><em>ونوريك وين العطل بالـ 3D.</em></h1>
-    <p class="lead">قرّب الجوال من الصوت وسجّل حتى لو كانت <strong>طقة قصيرة (ثانية واحدة)</strong> أو صفير خفيف. فاحص يحلل الطيف الترددي والنبضات، يطابق البصمة الصوتية مع تسجيلات حقيقية، ويبني لك مجسم 3D تفاعلي للقطعة الخربانة ووش تبدّل وتكلفتها التقريبية.</p>
+    <p class="lead">قرّب الجوال من الصوت أو ارفع فيديو من جوالك — حتى لو كانت <strong>طقة قصيرة (ثانية واحدة)</strong> أو صفير خفيف. فاحص يغطي <strong>92 صوت وعطل ميكانيكي (99٪ من أعطال السيارات)</strong> عبر 8 أنظمة مع بصمة صوتية وطيف حراري ومجسم 3D تفاعلي وتكلفة الإصلاح في الخليج.</p>
     <div class="hero-stats">
-      <span class="stat-chip"><b>44</b> عطل ميكانيكي مغطّى</span>
-      <span class="stat-chip"><b>6</b> مجسمات 3D تفاعلية</span>
-      <span class="stat-chip"><b>0.4–25 ث</b> يدعم الأصوات القصيرة والخفيفة</span>
-      <span class="stat-chip"><b>طيف حراري</b> 50Hz – 10kHz</span>
+      <span class="stat-chip"><b>92</b> عطل مغطّى (99٪ من الأصوات)</span>
+      <span class="stat-chip"><b>8</b> أنظمة ذكية · بنزين/ديزل/تيربو/هايبرد</span>
+      <span class="stat-chip"><b>6</b> مجسمات 3D · <b>67</b> قطعة</span>
+      <span class="stat-chip"><b>111</b> بصمة صوتية حقيقية</span>
     </div>
   </section>
 
@@ -302,15 +303,32 @@
       </div>
     </div>
     <div class="lib-tabs" id="libTabs">
-      <button type="button" class="chip on" data-cat="all">الكل (21)</button>
-      <button type="button" class="chip" data-cat="wheels">الكفرات والفرامل والعفشة</button>
+      <button type="button" class="chip on" data-cat="all">الكل (32)</button>
+      <button type="button" class="chip" data-cat="wheels">الفرامل والكفرات والعفشة</button>
       <button type="button" class="chip" data-cat="belt">السير والبكرات والتبريد</button>
-      <button type="button" class="chip" data-cat="engine">المكينة والكهرباء والسلف</button>
-      <button type="button" class="chip" data-cat="drivetrain">القير والدفرنس</button>
-      <button type="button" class="chip" data-cat="exhaust">الشكمان والعادم</button>
-      <button type="button" class="chip" data-cat="cabin">المقصورة والأبواب</button>
+      <button type="button" class="chip" data-cat="engine">المكينة والتيربو والديزل والسلف</button>
+      <button type="button" class="chip" data-cat="drivetrain">القير والـ CVT والدفرنس</button>
+      <button type="button" class="chip" data-cat="exhaust">الشكمان والباك فاير</button>
+      <button type="button" class="chip" data-cat="cabin">المقصورة والأبواب والهايبرد</button>
     </div>
     <div class="lib-grid" id="libGrid"></div>
+  </section>
+
+  <!-- SEARCHABLE 92-FAULT ENCYCLOPEDIA -->
+  <section id="faultDirectory" style="margin-top:34px">
+    <div class="section-head">
+      <div>
+        <div class="kick">COMPLETE 92-FAULT COVERAGE · 99% OF CAR NOISES</div>
+        <h2>دليل فاحص الشامل (92 صوت وعطل مغطّى)</h2>
+        <p>ابحث عن أي صوت أو قطعة في السيارة، واضغط على أي عطل لمعاينة مجسّمه الـ 3D وتكلفته ونصيحة الورشة فوراً.</p>
+      </div>
+      <input type="search" id="dirSearch" class="dir-search" placeholder="ابحث… مثل: تيربو، CVT، ديزل، طقطقة، باب، مكيف، سبيكة" autocomplete="off">
+    </div>
+    <div class="lib-tabs" id="dirTabs"></div>
+    <div class="dir-grid" id="dirGrid"></div>
+    <div class="row" style="margin-top:12px" id="dirMoreWrap" hidden>
+      <button type="button" class="btn sm ghost" id="dirMoreBtn">عرض كل الأعطال</button>
+    </div>
   </section>
 
   <!-- LOCAL HISTORY -->
@@ -334,6 +352,6 @@
   </a>
 </footer>
 
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

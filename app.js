@@ -1,12 +1,12 @@
-import { FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=5";
-import { Stage } from "./scene3d.js?v=5";
-import { SOUND_SAMPLES } from "./samples.js?v=5";
+import { CATEGORIES, FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=6";
+import { Stage } from "./scene3d.js?v=6";
+import { SOUND_SAMPLES } from "./samples.js?v=6";
 import {
   ANALYSIS_SR, MAX_RECORD_S, MAX_ANALYSIS_S, MIN_CLIP_S,
   isVideoBlob, extractAudioPcm, findBestWindow, conditionPcm,
   encodeWav, buildAnalysisWav, blobToBase64, analyzeAcousticDsp,
   drawSpectrogramCanvas, spectrogramPngBase64,
-} from "./audio-engine.js?v=5";
+} from "./audio-engine.js?v=6";
 
 const API = "https://ndivzngrcfqasrrnbqpc.supabase.co/functions/v1/sammaa";
 const HIST_KEY = "fahes_history_v2";
@@ -25,7 +25,7 @@ let deckMode = "both";
 
 /* ---------- Health check ---------- */
 fetch(API).then((r) => r.json()).then((j) => {
-  if (j?.ready) $("apiStatus").textContent = `● متصل · ${Math.max(44, (j.faults || 45) - 1)} عطل · ${j.refs || 77} بصمة صوتية`;
+  if (j?.ready) $("apiStatus").textContent = `● متصل · ${j.faults || 92} عطل · ${j.refs || 111} بصمة صوتية`;
 }).catch(() => {
   $("apiStatus").textContent = "● تحقق من الاتصال";
   $("apiStatus").style.color = "var(--gold)";
@@ -503,8 +503,8 @@ addEventListener("resize", () => {
 /* ---------- AI Diagnosis (Audio + Spectrogram PNG + DSP + Acoustic Fingerprint RAG) ---------- */
 const STAGES = [
   "استخراج الطيف الترددي الحراري والنبضات",
-  "مطابقة البصمة الصوتية مع 77 تسجيلاً حقيقياً",
-  "التشخيص الذكي وتحديد القطعة بدقة",
+  "توجيه ذكي عبر 8 أنظمة و111 بصمة صوتية حقيقية",
+  "التشخيص الدقيق من بين 92 عطلاً وتحديد القطعة بالـ 3D",
 ];
 
 $("goBtn").onclick = async () => {
@@ -881,6 +881,83 @@ $("demoBtn").onclick = () => {
 };
 
 renderLibrary("all");
+
+/* ---------- Searchable 92-Fault Encyclopedia (Click any fault -> instant 3D & Workshop Guide!) ---------- */
+const ALL_FAULT_ENTRIES = Object.entries(FAULTS).filter(([id]) => id !== "none");
+let dirCat = "all";
+let dirShowAll = false;
+
+function renderDirTabs() {
+  const counts = {};
+  for (const [, f] of ALL_FAULT_ENTRIES) counts[f.cat] = (counts[f.cat] || 0) + 1;
+  $("dirTabs").innerHTML =
+    `<button type="button" class="chip on" data-dcat="all">الكل (${ALL_FAULT_ENTRIES.length})</button>` +
+    Object.entries(CATEGORIES).map(([k, v]) => `<button type="button" class="chip" data-dcat="${k}">${esc(v.ar)} (${counts[k] || 0})</button>`).join("");
+}
+
+function renderDirectory() {
+  const qStr = ($("dirSearch").value || "").trim().toLowerCase();
+  const filtered = ALL_FAULT_ENTRIES.filter(([id, f]) => {
+    if (dirCat !== "all" && f.cat !== dirCat) return false;
+    if (!qStr) return true;
+    return f.ar.toLowerCase().includes(qStr) || f.en.toLowerCase().includes(qStr) || f.sound.toLowerCase().includes(qStr) || id.includes(qStr);
+  });
+  const limit = (qStr || dirCat !== "all" || dirShowAll) ? filtered.length : 15;
+  const items = filtered.slice(0, limit);
+  $("dirGrid").innerHTML = items.length
+    ? items.map(([id, f]) => {
+        const d = DETAILS[id];
+        const u = URGENCY[d?.urgency] || URGENCY.safe;
+        return `
+          <button type="button" class="dcard" data-fid="${id}">
+            <div class="dcard-head">
+              <b>${esc(f.ar)}</b>
+              <span class="durg" style="background:${u.c}" title="${esc(u.ar)}"></span>
+            </div>
+            <small>${esc(f.sound)}</small>
+            <span class="dfreq">${esc(f.freq)}</span>
+          </button>`;
+      }).join("")
+    : `<p style="color:var(--mut);grid-column:1/-1;text-align:center">ما لقينا نتيجة مطابقة — جرّب كلمة أخرى أو سجّل الصوت مباشرة!</p>`;
+
+  const hasMore = filtered.length > limit;
+  $("dirMoreWrap").hidden = !hasMore;
+  if (hasMore) $("dirMoreBtn").textContent = `عرض باقي الأعطال (${filtered.length} عطل)`;
+}
+
+$("dirTabs").onclick = (e) => {
+  const b = e.target.closest(".chip");
+  if (!b) return;
+  dirCat = b.dataset.dcat;
+  dirShowAll = false;
+  for (const o of $("dirTabs").children) o.classList.toggle("on", o === b);
+  renderDirectory();
+};
+$("dirSearch").oninput = () => renderDirectory();
+$("dirMoreBtn").onclick = () => { dirShowAll = true; renderDirectory(); };
+$("dirGrid").onclick = (e) => {
+  const c = e.target.closest(".dcard");
+  if (!c) return;
+  const fid = c.dataset.fid;
+  const f = FAULTS[fid];
+  if (!f?.asm) return;
+  const dummyPcm = new Float32Array(ANALYSIS_SR * 2);
+  buildClipFromRawPcm(dummyPcm, fid);
+  showResult({
+    fault_id: fid,
+    confidence: 90,
+    side: f.asm === "corner" ? "front_left" : "engine",
+    side_known: true,
+    heard_ar: `معاينة من دليل فاحص الشامل: ${f.sound} (${f.freq})`,
+    why_ar: DETAILS[fid]?.urg || f.sound,
+    alternatives: [],
+    follow_up_q_ar: "",
+    record_tip_ar: "",
+  });
+};
+
+renderDirTabs();
+renderDirectory();
 
 /* ---------- Saved Diagnosis History (localStorage) ---------- */
 function getHistory() {
