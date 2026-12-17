@@ -1,12 +1,12 @@
-import { CATEGORIES, FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=6";
-import { Stage } from "./scene3d.js?v=6";
-import { SOUND_SAMPLES } from "./samples.js?v=6";
+import { CATEGORIES, FAULTS, SIDE_AR, URGENCY, DETAILS, locate } from "./catalog.js?v=7";
+import { Stage } from "./scene3d.js?v=7";
+import { SOUND_SAMPLES } from "./samples.js?v=7";
 import {
   ANALYSIS_SR, MAX_RECORD_S, MAX_ANALYSIS_S, MIN_CLIP_S,
   isVideoBlob, extractAudioPcm, findBestWindow, conditionPcm,
   encodeWav, buildAnalysisWav, blobToBase64, analyzeAcousticDsp,
   drawSpectrogramCanvas, spectrogramPngBase64,
-} from "./audio-engine.js?v=6";
+} from "./audio-engine.js?v=7";
 
 const API = "https://ndivzngrcfqasrrnbqpc.supabase.co/functions/v1/sammaa";
 const HIST_KEY = "fahes_history_v2";
@@ -537,6 +537,9 @@ $("goBtn").onclick = async () => {
       shortClip: clip.dsp.shortClip,
       centroidHz: clip.dsp.centroidHz,
       flatness: clip.dsp.flatness,
+      squealPromDb: clip.dsp.squealPromDb,
+      squealPct: clip.dsp.squealPct,
+      squealHz: clip.dsp.squealHz,
       topPeaksHz: clip.dsp.topPeaksHz,
       pitchTrend: clip.dsp.pitchTrend,
       bands: clip.dsp.bands,

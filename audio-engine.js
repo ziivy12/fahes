@@ -497,6 +497,12 @@ export function analyzeAcousticDsp(pcm, sr = ANALYSIS_SR) {
   const re = new Float32Array(N), im = new Float32Array(N);
   let totalCent = 0, totalFlat = 0, activeFrames = 0;
   const bandSums = { sub: 0, low: 0, lowMid: 0, mid: 0, hiMid: 0, squeal: 0, air: 0 };
+  const squealProms = [];
+  const squealHzList = [];
+  let squealFrames = 0;
+  const sqK0 = Math.max(1, Math.floor(1500 / df));
+  const sqK1 = Math.min(half - 1, Math.ceil(7800 / df));
+  const sqScratch = new Float32Array(Math.max(1, sqK1 - sqK0));
 
   for (let f = 0; f < numFrames; f++) {
     const start = f * hop;
@@ -537,6 +543,24 @@ export function analyzeAcousticDsp(pcm, sr = ANALYSIS_SR) {
     lowBandE[f] = 10 * Math.log10(eLow + 1e-10);
     highBandE[f] = 10 * Math.log10(eHigh + 1e-10);
     framePeakHz[f] = maxBinIdx * df;
+
+    // Frame-level tonal squeal prominence in 1.5-7.8 kHz (separates belt/brake squeal & chirp from broadband air hiss & coarse pump grind!)
+    if (highBandE[f] > -36 && sqScratch.length >= 8) {
+      let sqMax = 0, sqMaxK = sqK0;
+      for (let k = sqK0; k < sqK1; k++) {
+        const m = Math.hypot(re[k], im[k]);
+        sqScratch[k - sqK0] = m;
+        if (m > sqMax) { sqMax = m; sqMaxK = k; }
+      }
+      sqScratch.sort();
+      const sqMed = sqScratch[sqScratch.length >> 1] + 1e-6;
+      const promDb = 20 * Math.log10((sqMax + 1e-6) / sqMed);
+      squealProms.push(promDb);
+      if (promDb >= 14.5) {
+        squealFrames++;
+        squealHzList.push(sqMaxK * df);
+      }
+    }
 
     if (sumMag > 0.2) {
       totalCent += sumFreqMag / sumMag;
@@ -659,11 +683,21 @@ export function analyzeAcousticDsp(pcm, sr = ANALYSIS_SR) {
   for (let i = 0; i < pcm.length; i++) rms += pcm[i] * pcm[i];
   const rmsDb = Math.round(20 * Math.log10(Math.sqrt(rms / Math.max(1, pcm.length)) + 1e-6));
 
+  // Summarize tonal squeal prominence (90th percentile prominence dB, % frames with sharp squeal, median squeal Hz)
+  squealProms.sort((a, b) => a - b);
+  squealHzList.sort((a, b) => a - b);
+  const squealPromDb = squealProms.length ? Math.round(squealProms[Math.min(squealProms.length - 1, Math.floor(squealProms.length * 0.9))]) : 0;
+  const squealPct = Math.round((squealFrames / Math.max(1, numFrames)) * 100);
+  const squealHz = squealHzList.length ? Math.round(squealHzList[squealHzList.length >> 1]) : 0;
+
   return {
     dur: Math.round(dur * 100) / 100,
     shortClip: dur < 2.2,
     centroidHz: activeFrames ? Math.round(totalCent / activeFrames) : 0,
     flatness: activeFrames ? Math.round((totalFlat / activeFrames) * 100) / 100 : 0.5,
+    squealPromDb,
+    squealPct,
+    squealHz,
     topPeaksHz,
     pitchTrend,
     bands,
